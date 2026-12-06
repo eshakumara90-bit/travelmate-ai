@@ -165,11 +165,11 @@ def estimate_location_to_location_expenses(
     is_international = (orig_dest.region == "World") or (tgt_dest.region == "World") or (orig_dest.region != tgt_dest.region and "World" in (orig_dest.region, tgt_dest.region))
     overland_feasible = (not is_international) and distance_km <= 3000.0
 
-    # 1. Rough Transport Models (per person one-way & round-trip for group)
-    bus_one_way = round(max(180.0, distance_km * 1.95), -1) if overland_feasible else None
-    train_one_way = round(max(140.0, distance_km * 1.35), -1) if overland_feasible else None
-    flight_rate = 6.2 if is_international else 4.2
-    flight_one_way = round(max(2600.0, distance_km * flight_rate), -2)
+    # 1. Rough Transport Models (realistic ₹50-₹200 local, ₹300-₹600 regional, ₹1000+ long-haul)
+    bus_one_way = round(max(60.0, distance_km * 1.6), -1) if overland_feasible else None
+    train_one_way = round(max(50.0, distance_km * 1.1), -1) if overland_feasible else None
+    flight_rate = 6.2 if is_international else 4.0
+    flight_one_way = round(max(2200.0, distance_km * flight_rate), -2)
 
     transport_models = {
         "bus": {
@@ -177,37 +177,62 @@ def estimate_location_to_location_expenses(
             "one_way_per_person_inr": bus_one_way,
             "round_trip_total_inr": round(bus_one_way * 2 * travelers, 2) if bus_one_way else None,
             "duration_hours": round(distance_km / 48.0, 1) if overland_feasible else None,
-            "note": "Overland AC/Sleeper Bus estimate" if overland_feasible else "Not available for international/overseas route",
+            "fare_range_note": f"₹{int(bus_one_way * 0.75)} (Ordinary) – ₹{int(bus_one_way * 1.35)} (AC Sleeper)" if bus_one_way else "N/A",
+            "note": "Overland KSRTC / Intercity Bus estimate" if overland_feasible else "Not available for international/overseas route",
         },
         "train": {
             "available": overland_feasible,
             "one_way_per_person_inr": train_one_way,
             "round_trip_total_inr": round(train_one_way * 2 * travelers, 2) if train_one_way else None,
             "duration_hours": round(distance_km / 58.0, 1) if overland_feasible else None,
-            "note": "Indian Railways 3AC/Chair Car estimate" if overland_feasible else "Not available for international/overseas route",
+            "fare_range_note": f"₹{int(train_one_way * 0.55)} (Sleeper/2S) – ₹{int(train_one_way * 1.6)} (3AC)" if train_one_way else "N/A",
+            "note": "Indian Railways Sleeper / 3AC estimate" if overland_feasible else "Not available for international/overseas route",
         },
         "flight": {
             "available": True,
             "one_way_per_person_inr": flight_one_way,
             "round_trip_total_inr": round(flight_one_way * 2 * travelers, 2),
-            "duration_hours": round(max(1.2, distance_km / 720.0 + (2.5 if is_international else 1.2)), 1),
+            "duration_hours": round(max(1.0, distance_km / 720.0 + (2.5 if is_international else 1.2)), 1),
+            "fare_range_note": f"₹{int(flight_one_way * 0.85)} – ₹{int(flight_one_way * 1.3)} (Economy)",
             "note": "International Airfare estimate" if is_international else "Domestic Economy Airfare estimate",
         },
     }
 
     # 2. Complete Rough Expenses Needed at Destination
-    stay_mult = {"hostel": 0.38, "homestay": 0.58, "hotel": 0.85, "resort": 1.30}.get(accommodation_type, 0.85)
+    stay_mult = {"hostel": 0.35, "homestay": 0.55, "hotel": 0.85, "resort": 1.30}.get(accommodation_type, 0.85)
     rooms = max(1, (travelers + 1) // 2)
     nights = max(1, days - 1)
     nightly_rate = round(tgt_dest.avg_daily_cost_inr * stay_mult, -1)
     accommodation_inr = round(nightly_rate * nights * rooms, 2)
     food_inr = round(tgt_dest.avg_daily_cost_inr * 0.28 * days * travelers, 2)
-    local_transport_inr = round(tgt_dest.avg_daily_cost_inr * 0.14 * days * travelers, 2)
-    activities_inr = round(tgt_dest.avg_daily_cost_inr * 0.18 * days * travelers, 2)
+    local_transport_inr = round(tgt_dest.avg_daily_cost_inr * 0.12 * days * travelers, 2)
+    activities_inr = round(tgt_dest.avg_daily_cost_inr * 0.16 * days * travelers, 2)
     visa_insurance_inr = round(4500.0 * travelers, 2) if is_international else 0.0
     emergency_buffer_inr = round((accommodation_inr + food_inr + local_transport_inr + activities_inr) * 0.10, 2)
 
     non_transport_total = accommodation_inr + food_inr + local_transport_inr + activities_inr + visa_insurance_inr + emergency_buffer_inr
+
+    # 3. Practical Expenditure Tiers (Budget ₹200-₹600/₹1000+ guide per person per day)
+    budget_daily_pp = round(max(450.0, tgt_dest.avg_daily_cost_inr * 0.55), -1)
+    standard_daily_pp = round(tgt_dest.avg_daily_cost_inr, -1)
+    comfort_daily_pp = round(tgt_dest.avg_daily_cost_inr * 1.65, -1)
+    expenditure_tiers = {
+        "budget_tier": {
+            "label": "Budget / Backpacker",
+            "per_day_per_person_inr": budget_daily_pp,
+            "breakdown_tip": "Hostel/dorm + local street food/thali (₹200-₹400/day) + local bus/auto (₹150-₹250/day)",
+        },
+        "standard_tier": {
+            "label": "Standard / Moderate",
+            "per_day_per_person_inr": standard_daily_pp,
+            "breakdown_tip": "Homestay/3-star hotel + restaurant meals (₹500-₹800/day) + cab/scooter + paid attractions",
+        },
+        "comfort_tier": {
+            "label": "Comfort / Premium",
+            "per_day_per_person_inr": comfort_daily_pp,
+            "breakdown_tip": "Resort/4-star stay + fine dining (₹1000+/day) + private cab/tours",
+        },
+    }
 
     # Totals by chosen transport mode
     total_by_mode = {
@@ -242,6 +267,7 @@ def estimate_location_to_location_expenses(
             "subtotal_excluding_travel": round(non_transport_total, 2),
         },
         "total_estimated_trip_cost_by_mode_inr": total_by_mode,
+        "expenditure_tiers": expenditure_tiers,
         "ml_budget_prediction": ml_pred,
         "data_source": "distance_cost_model + ml_prediction",
     }

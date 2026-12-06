@@ -282,6 +282,7 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
   const [recs, setRecs] = useState([]);
   const [hotels, setHotels] = useState([]);
   const [transport, setTransport] = useState([]);
+  const [attractions, setAttractions] = useState([]);
   const [regionFilter, setRegionFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [fromLoc, setFromLoc] = useState('Bengaluru');
@@ -321,6 +322,7 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
 
   useEffect(() => {
     if (!selectedDest) return;
+    API(`/api/destinations/${selectedDest.id}`).then(d => setAttractions(d.attractions || [])).catch(() => {});
     API(`/api/travel-options/hotels/${selectedDest.id}`).then(d => setHotels(d.hotels || [])).catch(() => {});
     API(`/api/travel-options/transport?destination_name=${encodeURIComponent(selectedDest.name)}`).then(d => setTransport(d.options || [])).catch(() => {});
     if (mapRef.current && window.L) {
@@ -398,6 +400,7 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
                     {info.available ? (
                       <>
                         <div>1-Way / Person: <strong>₹{info.one_way_per_person_inr}</strong> ({info.duration_hours} hrs)</div>
+                        <div className="text-slate-500">Range: {info.fare_range_note}</div>
                         <div>Round-Trip ({routeEst.travelers} pax): <strong>₹{info.round_trip_total_inr}</strong></div>
                         <div className="mt-1 text-emerald-600 font-semibold">Full Trip Total: ₹{tot}</div>
                       </>
@@ -416,6 +419,16 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
                 </div>
               ))}
             </div>
+            {routeEst.expenditure_tiers && (
+              <div className="grid md:grid-cols-3 gap-2">
+                {Object.values(routeEst.expenditure_tiers).map((tier, idx) => (
+                  <div key={idx} className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border dark:border-slate-700">
+                    <div className="font-bold">{tier.label}: ₹{tier.per_day_per_person_inr}/day/person</div>
+                    <div className="text-slate-500 mt-0.5">{tier.breakdown_tip}</div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="text-slate-500">ML Regression Prediction ({routeEst.ml_budget_prediction.model_used}): <strong>₹{routeEst.ml_budget_prediction.predicted_total_inr}</strong></div>
           </div>
         )}
@@ -464,6 +477,17 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
           <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
             <h3 className="font-bold mb-2">Interactive Map: {selectedDest?.name}</h3>
             <div ref={mapRef} className="h-56 rounded-xl bg-slate-100 dark:bg-slate-800 z-0"></div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
+            <h3 className="font-bold mb-2">Famous Tourist Places in {selectedDest?.name}</h3>
+            <div className="space-y-2">
+              {attractions.map(a => (
+                <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs">
+                  <div className="flex justify-between font-semibold"><span>{a.name}</span><span>{a.entry_fee_inr > 0 ? `₹${a.entry_fee_inr}` : 'Free'}</span></div>
+                  <div className="text-slate-500">{a.category} • Rating: {a.rating} • {a.description}</div>
+                </div>
+              ))}
+            </div>
           </div>
           <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
             <h3 className="font-bold mb-2">Smart Hotel Ranking</h3>
