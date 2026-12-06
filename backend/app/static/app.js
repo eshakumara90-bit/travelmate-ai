@@ -1014,7 +1014,26 @@ function WeatherSafetyPanel({ destinations }) {
           <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
             <h3 className="font-bold text-lg">Weather Intelligence: {weather.destination}</h3>
             <p className="text-xs text-slate-500">Source: {weather.data_source}</p>
-            <div className="text-2xl font-bold">{weather.temperature_c}°C • Rain: {weather.rain_probability}%</div>
+            <div className="text-2xl font-bold">{weather.temperature_c}°C • Rain: {weather.rain_probability}% • Wind: {weather.wind_kmh} km/h</div>
+            {weather.heavy_rain_warning && (
+              <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-300 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                Heavy Rain Warning: Prefer indoor activities listed below.
+              </div>
+            )}
+            {weather.forecast?.length > 0 && (
+              <div>
+                <strong className="text-xs">5-Day Weather Forecast:</strong>
+                <div className="grid grid-cols-5 gap-1.5 mt-1 text-xs">
+                  {weather.forecast.map((f, idx) => (
+                    <div key={idx} className={`p-2 rounded-lg text-center ${f.rain_alert ? 'bg-amber-50 dark:bg-amber-950/30 border border-amber-300' : 'bg-slate-50 dark:bg-slate-800'}`}>
+                      <div className="font-semibold">{f.date.slice(5)}</div>
+                      <div>{f.temp_min_c}°–{f.temp_max_c}°</div>
+                      <div className="text-slate-500">{f.rain_probability}% rain</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {weather.visit_advisory && (
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs space-y-1.5">
                 <div className="font-bold text-brand-600">{weather.visit_advisory.visit_verdict}</div>
