@@ -62,6 +62,20 @@ def test_autonomous_agent_and_chatbot(client):
     assert agent.status_code == 200
     assert agent.json()["requires_approval"] is True
     assert agent.json()["plan"]["destination"] == "Coorg"
+    assert len(agent.json()["all_hotel_room_options"]) >= 3
+    assert "bus" in agent.json()["all_transport_options"]
+
+    agent_group = client.post("/api/ai/agent/plan", headers=headers, json={
+        "prompt": "Plan a 3-day trip from Bengaluru to Udupi for 4 members within ₹18,000",
+        "language": "en",
+        "approve_and_save": False,
+    })
+    assert agent_group.status_code == 200
+    ps = agent_group.json()["party_summary"]
+    assert ps["origin"] == "Bengaluru"
+    assert ps["destination"] == "Udupi"
+    assert ps["num_members"] == 4
+    assert ps["rooms_needed"] == 2
 
     chat = client.post("/api/ai/chat", headers=headers, json={
         "message": "Compare Coorg and Chikmagalur",

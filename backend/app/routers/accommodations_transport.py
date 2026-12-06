@@ -249,13 +249,38 @@ def estimate_location_to_location_expenses(
         accommodation_type=accommodation_type if accommodation_type in ("hostel", "homestay", "hotel", "resort") else "hotel",
     )
 
+    hotels = (
+        db.query(Accommodation)
+        .filter(Accommodation.destination_id == tgt_dest.id)
+        .order_by(Accommodation.price_per_night_inr.asc())
+        .all()
+    )
+    all_hotel_room_options = [
+        {
+            "id": h.id,
+            "name": h.name,
+            "type": h.accommodation_type,
+            "rating": h.rating,
+            "price_per_room_night_inr": h.price_per_night_inr,
+            "rooms_needed": rooms,
+            "nights": nights,
+            "total_stay_cost_inr": round(h.price_per_night_inr * rooms * nights, 2),
+            "per_person_stay_inr": round((h.price_per_night_inr * rooms * nights) / travelers, 2),
+            "facilities": h.facilities.split(","),
+        }
+        for h in hotels
+    ]
+
     return {
         "origin": {"name": orig_dest.name, "region": orig_dest.region, "state_or_country": orig_dest.state_or_country},
         "destination": {"name": tgt_dest.name, "region": tgt_dest.region, "state_or_country": tgt_dest.state_or_country},
         "distance_km": distance_km,
         "is_international": is_international,
         "days": days,
+        "nights": nights,
         "travelers": travelers,
+        "rooms_needed": rooms,
+        "all_hotel_room_options": all_hotel_room_options,
         "transport_models": transport_models,
         "rough_expenses_needed_inr": {
             "accommodation": accommodation_inr,

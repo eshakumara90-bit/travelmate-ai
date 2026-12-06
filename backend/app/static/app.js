@@ -283,6 +283,7 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
   const [hotels, setHotels] = useState([]);
   const [transport, setTransport] = useState([]);
   const [attractions, setAttractions] = useState([]);
+  const [destWeather, setDestWeather] = useState(null);
   const [regionFilter, setRegionFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [fromLoc, setFromLoc] = useState('Bengaluru');
@@ -323,6 +324,7 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
   useEffect(() => {
     if (!selectedDest) return;
     API(`/api/destinations/${selectedDest.id}`).then(d => setAttractions(d.attractions || [])).catch(() => {});
+    API(`/api/intelligence/weather/${selectedDest.id}`).then(setDestWeather).catch(() => {});
     API(`/api/travel-options/hotels/${selectedDest.id}`).then(d => setHotels(d.hotels || [])).catch(() => {});
     API(`/api/travel-options/transport?destination_name=${encodeURIComponent(selectedDest.name)}`).then(d => setTransport(d.options || [])).catch(() => {});
     if (mapRef.current && window.L) {
@@ -429,6 +431,20 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
                 ))}
               </div>
             )}
+            {routeEst.all_hotel_room_options?.length > 0 && (
+              <div>
+                <div className="font-bold mb-1.5">All Hotels & Rooms ({routeEst.travelers} member{routeEst.travelers > 1 ? 's' : ''} → {routeEst.rooms_needed} room{routeEst.rooms_needed > 1 ? 's' : ''} × {routeEst.nights} night{routeEst.nights > 1 ? 's' : ''})</div>
+                <div className="grid md:grid-cols-3 gap-2">
+                  {routeEst.all_hotel_room_options.map(h => (
+                    <div key={h.id} className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border dark:border-slate-700">
+                      <div className="font-semibold">{h.name} ({h.type})</div>
+                      <div>₹{h.price_per_room_night_inr}/room/night • Rating: {h.rating}</div>
+                      <div className="text-emerald-600 font-bold">Total Stay ({h.rooms_needed}R × {h.nights}N): ₹{h.total_stay_cost_inr}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="text-slate-500">ML Regression Prediction ({routeEst.ml_budget_prediction.model_used}): <strong>₹{routeEst.ml_budget_prediction.predicted_total_inr}</strong></div>
           </div>
         )}
@@ -478,6 +494,21 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
             <h3 className="font-bold mb-2">Interactive Map: {selectedDest?.name}</h3>
             <div ref={mapRef} className="h-56 rounded-xl bg-slate-100 dark:bg-slate-800 z-0"></div>
           </div>
+          {destWeather?.visit_advisory && (
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-sm">Visit & Crowd Advisory</h3>
+                <span className={`px-2 py-0.5 rounded-full font-semibold ${destWeather.visit_advisory.is_best_time_right_now ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {destWeather.visit_advisory.visit_verdict}
+                </span>
+              </div>
+              <div><strong>Best Time:</strong> {destWeather.visit_advisory.best_time_to_visit}</div>
+              <div><strong>Live Condition:</strong> {destWeather.visit_advisory.current_condition}</div>
+              <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200">
+                <strong>Crowd Alert:</strong> {destWeather.visit_advisory.crowd_advisory}
+              </div>
+            </div>
+          )}
           <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
             <h3 className="font-bold mb-2">Famous Tourist Places in {selectedDest?.name}</h3>
             <div className="space-y-2">
@@ -697,9 +728,43 @@ function AgentChatPanel({ user, notify, onNeedAuth }) {
           )}
         </div>
         {agentRes && (
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs space-y-2">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs space-y-2.5">
             <div className="font-bold">{agentRes.greeting}</div>
-            <div>Destination: <strong>{agentRes.plan.destination}</strong> • Est Total: <strong>₹{agentRes.plan.estimated_total_inr}</strong> ({agentRes.plan.within_budget ? 'Within Budget' : 'Over Budget'})</div>
+            {agentRes.party_summary && (
+              <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border dark:border-slate-700">
+                <div><strong>Route:</strong> {agentRes.party_summary.origin} → {agentRes.party_summary.destination} ({agentRes.party_summary.distance_km} km)</div>
+                <div><strong>Party:</strong> {agentRes.party_summary.num_members} member(s) • {agentRes.party_summary.rooms_needed} room(s) • {agentRes.party_summary.days} days / {agentRes.party_summary.nights} nights</div>
+                <div><strong>Group Total:</strong> ₹{agentRes.party_summary.total_group_cost_inr} • <strong>Per Person:</strong> ₹{agentRes.party_summary.per_person_cost_inr} ({agentRes.plan.within_budget ? 'Within Budget' : 'Over Budget'})</div>
+              </div>
+            )}
+            {agentRes.all_hotel_room_options?.length > 0 && (
+              <div>
+                <strong>All Hotel & Room Options:</strong>
+                <div className="grid gap-1.5 mt-1">
+                  {agentRes.all_hotel_room_options.map(h => (
+                    <div key={h.id} className="p-2 rounded bg-white dark:bg-slate-900 flex justify-between">
+                      <span>{h.name} ({h.rooms_needed}R × {h.nights}N @ ₹{h.price_per_room_night_inr})</span>
+                      <strong>₹{h.total_stay_cost_inr}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {agentRes.all_transport_options && (
+              <div>
+                <strong>Travel Expenses (Round-Trip for {agentRes.party_summary?.num_members || 1}):</strong>
+                <div className="grid grid-cols-3 gap-1.5 mt-1">
+                  {['bus', 'train', 'flight'].map(m => (
+                    <div key={m} className="p-2 rounded bg-white dark:bg-slate-900">
+                      <div className="font-bold uppercase">{m}</div>
+                      {agentRes.all_transport_options[m].available ? (
+                        <div>₹{agentRes.all_transport_options[m].round_trip_group_inr} ({agentRes.all_transport_options[m].duration_hours}h)</div>
+                      ) : <div className="text-slate-400">N/A</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>Tools Executed: {agentRes.tools_trace.map(t => t.tool).join(' → ')}</div>
           </div>
         )}
@@ -950,6 +1015,16 @@ function WeatherSafetyPanel({ destinations }) {
             <h3 className="font-bold text-lg">Weather Intelligence: {weather.destination}</h3>
             <p className="text-xs text-slate-500">Source: {weather.data_source}</p>
             <div className="text-2xl font-bold">{weather.temperature_c}°C • Rain: {weather.rain_probability}%</div>
+            {weather.visit_advisory && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs space-y-1.5">
+                <div className="font-bold text-brand-600">{weather.visit_advisory.visit_verdict}</div>
+                <div><strong>Best Time to Visit:</strong> {weather.visit_advisory.best_time_to_visit}</div>
+                <div><strong>Condition:</strong> {weather.visit_advisory.current_condition}</div>
+                <div className="p-2 rounded bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200">
+                  <strong>Crowd Suggestion:</strong> {weather.visit_advisory.crowd_advisory}
+                </div>
+              </div>
+            )}
             <div className="pt-2">
               <strong className="text-xs">Indoor Rain Alternatives:</strong>
               {weather.rain_alternative_activities?.map(a => (

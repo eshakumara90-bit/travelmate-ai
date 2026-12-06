@@ -15,7 +15,7 @@ from ..models import (
     TransportOption,
     Trip,
 )
-from .external_apis import get_weather_forecast
+from .external_apis import get_weather_forecast, haversine_km
 from .itinerary_engine import generate_smart_itinerary
 from .rag_service import query_user_documents
 
@@ -37,8 +37,13 @@ def _parse_trip_prompt(prompt: str, destinations: List[Destination], default_ori
     budget_match = re.search(r"(?:₹|rs\.?|inr|under|within)\s*([\d,]+)", prompt, re.IGNORECASE)
     budget = float(budget_match.group(1).replace(",", "")) if budget_match else 10000.0
 
-    travelers_match = re.search(r"(\d+)\s*(?:people|persons|travelers|travellers|friends)", prompt, re.IGNORECASE)
-    travelers = int(travelers_match.group(1)) if travelers_match else 1
+    travelers_match = re.search(r"(\d+)\s*(?:members?|people|persons|travelers|travellers|friends|pax)", prompt, re.IGNORECASE)
+    if travelers_match:
+        travelers = int(travelers_match.group(1))
+    elif re.search(r"\b(?:solo|single)\b", prompt, re.IGNORECASE):
+        travelers = 1
+    else:
+        travelers = 1
 
     from_match = re.search(r"from\s+([A-Za-z]+)", prompt, re.IGNORECASE)
     origin = from_match.group(1).title() if from_match else default_origin
@@ -226,11 +231,75 @@ def run_autonomous_travel_agent(
     ))
     db.commit()
 
+    # Compute real-time distance, rooms needed, all hotel/room costs, and all transport costs
+    origin_dest = next((d for d in all_dests if d.name.lower() == parsed["origin_city"].lower()), None)
+    orig_lat = origin_dest.latitude if origin_dest else 12.9716
+    orig_lon = origin_dest.longitude if origin_dest else 77.5946
+    distance_km = max(15.0, haversine_km(orig_lat, orig_lon, dest.latitude, dest.longitude))
+    is_intl = (origin_dest and origin_dest.region == "World") or (dest.region == "World")
+    overland_ok = (not is_intl) and distance_km <= 3000.0
+    rooms_needed = max(1, (parsed["num_travelers"] + 1) // 2)
+    nights = max(1, parsed["days"] - 1)
+
+    all_hotel_room_options = [
+        {
+            "id": h.id,
+            "name": h.name,
+            "type": h.accommodation_type,
+            "rating": h.rating,
+            "price_per_room_night_inr": h.price_per_night_inr,
+            "rooms_needed": rooms_needed,
+            "nights": nights,
+            "total_stay_cost_inr": round(h.price_per_night_inr * rooms_needed * nights, 2),
+            "per_person_stay_inr": round((h.price_per_night_inr * rooms_needed * nights) / parsed["num_travelers"], 2),
+            "facilities": h.facilities.split(","),
+            "data_source": h.data_source,
+        }
+        for h in accoms
+    ]
+
+    bus_1w = round(max(60.0, distance_km * 1.6), -1) if overland_ok else None
+    train_1w = round(max(50.0, distance_km * 1.1), -1) if overland_ok else None
+    flight_1w = round(max(2200.0, distance_km * (6.2 if is_intl else 4.0)), -2)
+    all_transport_options = {
+        "bus": {
+            "available": overland_ok,
+            "one_way_per_person_inr": bus_1w,
+            "round_trip_group_inr": round(bus_1w * 2 * parsed["num_travelers"], 2) if bus_1w else None,
+            "duration_hours": round(distance_km / 48.0, 1) if overland_ok else None,
+        },
+        "train": {
+            "available": overland_ok,
+            "one_way_per_person_inr": train_1w,
+            "round_trip_group_inr": round(train_1w * 2 * parsed["num_travelers"], 2) if train_1w else None,
+            "duration_hours": round(distance_km / 58.0, 1) if overland_ok else None,
+        },
+        "flight": {
+            "available": True,
+            "one_way_per_person_inr": flight_1w,
+            "round_trip_group_inr": round(flight_1w * 2 * parsed["num_travelers"], 2),
+            "duration_hours": round(max(1.0, distance_km / 720.0 + (2.5 if is_intl else 1.2)), 1),
+        },
+    }
+
     return {
         "greeting": LANGUAGE_GREETINGS.get(language, LANGUAGE_GREETINGS["en"]),
         "language": language,
         "requires_approval": not approve_and_save,
         "saved_trip_id": saved_trip_id,
+        "party_summary": {
+            "origin": parsed["origin_city"],
+            "destination": dest.name,
+            "distance_km": distance_km,
+            "days": parsed["days"],
+            "nights": nights,
+            "num_members": parsed["num_travelers"],
+            "rooms_needed": rooms_needed,
+            "total_group_cost_inr": plan["estimated_total_inr"],
+            "per_person_cost_inr": round(plan["estimated_total_inr"] / parsed["num_travelers"], 2),
+        },
+        "all_hotel_room_options": all_hotel_room_options,
+        "all_transport_options": all_transport_options,
         "plan": plan,
         "recommended_hotel": {
             "name": chosen_accom.name,
