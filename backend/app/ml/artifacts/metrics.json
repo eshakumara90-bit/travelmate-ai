@@ -1,0 +1,53 @@
+{
+  "budget_prediction": {
+    "dataset_rows": 480,
+    "best_model": "gradient_boosting",
+    "comparison": {
+      "linear_regression": {
+        "mae_inr": 14062.3,
+        "rmse_inr": 18194.57,
+        "r2_score": 0.8316
+      },
+      "random_forest": {
+        "mae_inr": 8738.14,
+        "rmse_inr": 11474.34,
+        "r2_score": 0.933
+      },
+      "gradient_boosting": {
+        "mae_inr": 7941.03,
+        "rmse_inr": 10941.96,
+        "r2_score": 0.9391
+      }
+    }
+  },
+  "review_sentiment": {
+    "accuracy": 1.0,
+    "f1_weighted": 1.0,
+    "classes": [
+      "negative",
+      "neutral",
+      "positive"
+    ]
+  },
+  "expense_categorizer": {
+    "accuracy": 1.0,
+    "categories": [
+      "accommodation",
+      "activities",
+      "emergency",
+      "food",
+      "local_transport",
+      "shopping",
+      "transportation"
+    ]
+  },
+  "anomaly_detection": {
+    "algorithm": "IsolationForest",
+    "contamination": 0.05,
+    "training_samples": 300
+  },
+  "destination_clustering_knn": {
+    "kmeans_clusters": 4,
+    "inertia": 26.12
+  }
+}
