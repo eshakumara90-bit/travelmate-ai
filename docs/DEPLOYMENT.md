@@ -1,5 +1,10 @@
 # Deployment Guide – TravelMate AI
 
+## Live Public Deployment (Active)
+- **Public Website:** https://travelmate-ai-3aq5.onrender.com
+- **Swagger API Docs:** https://travelmate-ai-3aq5.onrender.com/docs
+- **Health Check:** https://travelmate-ai-3aq5.onrender.com/api/health
+
 ## Current Local Deployment (Active)
 The FastAPI + React + Tailwind application is currently running locally at:
 - **Web App:** http://127.0.0.1:8000
