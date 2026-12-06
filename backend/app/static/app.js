@@ -323,17 +323,28 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
 
   useEffect(() => {
     if (!selectedDest) return;
-    API(`/api/destinations/${selectedDest.id}`).then(d => setAttractions(d.attractions || [])).catch(() => {});
+    API(`/api/destinations/${selectedDest.id}`).then(d => {
+      const attrs = d.attractions || [];
+      setAttractions(attrs);
+      if (mapRef.current && window.L) {
+        if (mapInst.current) mapInst.current.remove();
+        const map = window.L.map(mapRef.current).setView([selectedDest.latitude, selectedDest.longitude], 10);
+        window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+        const gLink = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedDest.name + ' tourist places')}`;
+        window.L.marker([selectedDest.latitude, selectedDest.longitude]).addTo(map)
+          .bindPopup(`<b>${selectedDest.name}</b><br/>Avg Rent: ₹${Math.round(selectedDest.avg_daily_cost_inr * 0.55)}/day<br/><a href="${gLink}" target="_blank">Google Maps & Photos</a>`).openPopup();
+        attrs.forEach(a => {
+          if (a.latitude && a.longitude) {
+            window.L.circleMarker([a.latitude, a.longitude], { radius: 6, color: '#0d9488' }).addTo(map)
+              .bindPopup(`<b>${a.name}</b> (${a.category})<br/>Entry: ${a.entry_fee_inr > 0 ? '₹' + a.entry_fee_inr : 'Free'}`);
+          }
+        });
+        mapInst.current = map;
+      }
+    }).catch(() => {});
     API(`/api/intelligence/weather/${selectedDest.id}`).then(setDestWeather).catch(() => {});
     API(`/api/travel-options/hotels/${selectedDest.id}`).then(d => setHotels(d.hotels || [])).catch(() => {});
     API(`/api/travel-options/transport?destination_name=${encodeURIComponent(selectedDest.name)}`).then(d => setTransport(d.options || [])).catch(() => {});
-    if (mapRef.current && window.L) {
-      if (mapInst.current) mapInst.current.remove();
-      const map = window.L.map(mapRef.current).setView([selectedDest.latitude, selectedDest.longitude], 10);
-      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
-      window.L.marker([selectedDest.latitude, selectedDest.longitude]).addTo(map).bindPopup(selectedDest.name).openPopup();
-      mapInst.current = map;
-    }
   }, [selectedDest]);
 
   return (
@@ -482,8 +493,19 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
                 <span className="text-xs font-semibold px-2 py-1 rounded bg-slate-100 dark:bg-slate-800">₹{d.avg_daily_cost_inr}/day</span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">{d.description}</p>
-              <div className="mt-3 flex gap-2 text-xs text-slate-500">
-                <span>Best: {d.best_season}</span> • <span>Safety: {d.safety_score}/5</span>
+              <div className="mt-2 flex flex-wrap justify-between items-center gap-2 text-xs text-slate-500">
+                <span>Avg Room Rent: <strong>₹{Math.round(d.avg_daily_cost_inr * 0.55)}/day</strong></span>
+                <span>Best: {d.best_season} • Safety: {d.safety_score}/5</span>
+              </div>
+              <div className="mt-2">
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.name + ' ' + d.state_or_country + ' tourist places')}`}
+                  target="_blank"
+                  onClick={e => e.stopPropagation()}
+                  className="text-xs text-brand-600 font-semibold hover:underline"
+                >
+                  View Google Maps & Photos →
+                </a>
               </div>
             </div>
           ))}
@@ -516,6 +538,13 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
                 <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs">
                   <div className="flex justify-between font-semibold"><span>{a.name}</span><span>{a.entry_fee_inr > 0 ? `₹${a.entry_fee_inr}` : 'Free'}</span></div>
                   <div className="text-slate-500">{a.category} • Rating: {a.rating} • {a.description}</div>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.name + ' ' + (selectedDest?.name || ''))}`}
+                    target="_blank"
+                    className="text-brand-600 hover:underline inline-block mt-1"
+                  >
+                    Google Photos & Map →
+                  </a>
                 </div>
               ))}
             </div>
@@ -682,6 +711,22 @@ function AgentChatPanel({ user, notify, onNeedAuth }) {
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState([]);
 
+  const startVoice = (targetSetter) => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return notify('Voice recognition is supported in Chrome / Edge browsers.');
+    const rec = new SR();
+    rec.lang = lang === 'en' ? 'en-IN' : `${lang}-IN`;
+    rec.onresult = (ev) => {
+      const spoken = ev.results?.[0]?.[0]?.transcript || '';
+      if (spoken) {
+        targetSetter(spoken);
+        notify(`Voice captured: "${spoken}"`);
+      }
+    };
+    rec.onerror = () => notify('Voice capture failed or cancelled.');
+    rec.start();
+  };
+
   const runAgent = async (approve = false) => {
     if (!user) return onNeedAuth();
     try {
@@ -721,8 +766,11 @@ function AgentChatPanel({ user, notify, onNeedAuth }) {
           </select>
         </div>
         <textarea className="w-full p-3 rounded-xl border dark:bg-slate-800 dark:border-slate-700 text-sm" rows={3} value={prompt} onChange={e => setPrompt(e.target.value)} />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => runAgent(false)} className="px-4 py-2 rounded-lg bg-brand-600 text-white text-sm font-semibold">Run Agent Plan</button>
+          <button type="button" onClick={() => startVoice(setPrompt)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm">
+            🎙 Voice Command
+          </button>
           {agentRes && agentRes.requires_approval && (
             <button onClick={() => runAgent(true)} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">Approve & Save Trip</button>
           )}
@@ -735,6 +783,14 @@ function AgentChatPanel({ user, notify, onNeedAuth }) {
                 <div><strong>Route:</strong> {agentRes.party_summary.origin} → {agentRes.party_summary.destination} ({agentRes.party_summary.distance_km} km)</div>
                 <div><strong>Party:</strong> {agentRes.party_summary.num_members} member(s) • {agentRes.party_summary.rooms_needed} room(s) • {agentRes.party_summary.days} days / {agentRes.party_summary.nights} nights</div>
                 <div><strong>Group Total:</strong> ₹{agentRes.party_summary.total_group_cost_inr} • <strong>Per Person:</strong> ₹{agentRes.party_summary.per_person_cost_inr} ({agentRes.plan.within_budget ? 'Within Budget' : 'Over Budget'})</div>
+                {agentRes.plan?.weather && (
+                  <div className="mt-1 text-slate-600 dark:text-slate-300">
+                    <strong>Live Weather:</strong> {agentRes.plan.weather.temperature_c}°C, {agentRes.plan.weather.rain_probability}% rain ({agentRes.plan.weather.data_source}) •{' '}
+                    <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(agentRes.party_summary.destination + ' tourist places')}`} target="_blank" className="text-brand-600 underline">
+                      Google Maps & Photos →
+                    </a>
+                  </div>
+                )}
               </div>
             )}
             {agentRes.all_hotel_room_options?.length > 0 && (
@@ -781,6 +837,7 @@ function AgentChatPanel({ user, notify, onNeedAuth }) {
         </div>
         <form onSubmit={sendChat} className="flex gap-2">
           <input className="flex-1 px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700 text-sm" value={chatInput} onChange={e => setChatInput(e.target.value)} placeholder="Ask: Compare Coorg and Chikmagalur, or What if it rains?" />
+          <button type="button" onClick={() => startVoice(setChatInput)} className="px-3 py-2 rounded-lg border dark:border-slate-700 text-sm" title="Voice Input">🎙</button>
           <button className="px-4 py-2 rounded-lg bg-brand-600 text-white text-sm font-semibold">Send</button>
         </form>
       </div>
@@ -1134,6 +1191,15 @@ function GroupTripsPanel({ user, notify, onNeedAuth }) {
                 </button>
               ))}
             </div>
+            <div className="pt-1">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Join our TravelMate AI Group Trip "${g.name}"! Invite Code: ${g.invite_code} | Shared Budget: ₹${g.shared_budget_inr} (₹${g.per_person_share_inr}/person). Open http://127.0.0.1:8000`)}`}
+                target="_blank"
+                className="inline-block px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+              >
+                Share / Open WhatsApp Group Link →
+              </a>
+            </div>
           </div>
         ))}
       </div>
@@ -1172,9 +1238,27 @@ function AnalyticsPanel({ user, onNeedAuth }) {
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border dark:border-slate-800"><div className="text-xs text-slate-500">Actual Expenses</div><div className="text-2xl font-bold">₹{data.kpis.total_actual_expenses_inr}</div></div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border dark:border-slate-800"><div className="text-xs text-slate-500">Avg Trip Cost</div><div className="text-2xl font-bold">₹{data.kpis.average_trip_cost_inr}</div></div>
       </div>
-      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border dark:border-slate-800 max-w-md">
-        <h3 className="font-bold mb-3">Expense Category Distribution</h3>
-        <canvas ref={chartRef}></canvas>
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border dark:border-slate-800">
+          <h3 className="font-bold mb-3">Expense Category Distribution</h3>
+          <canvas ref={chartRef}></canvas>
+        </div>
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border dark:border-slate-800 space-y-3">
+          <h3 className="font-bold">Trip History & Budget Comparison (Increased / Decreased)</h3>
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {data.trip_history_comparison?.length ? data.trip_history_comparison.map(t => (
+              <div key={t.trip_id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs flex justify-between items-center gap-2">
+                <div>
+                  <div className="font-bold">{t.title} ({t.route})</div>
+                  <div className="text-slate-500">{t.dates} • Planned: ₹{t.planned_budget_inr} • Est: ₹{t.estimated_cost_inr} • Actual: ₹{t.actual_spent_inr}</div>
+                </div>
+                <span className={`px-2.5 py-1 rounded-full font-semibold shrink-0 ${t.budget_status === 'Increased' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                  {t.budget_status} ({t.budget_delta_inr >= 0 ? `+₹${t.budget_delta_inr}` : `-₹${Math.abs(t.budget_delta_inr)}`})
+                </span>
+              </div>
+            )) : <div className="text-xs text-slate-500">No trip history recorded yet.</div>}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -40,6 +40,8 @@ def _build_visit_advisory(dest: Destination, weather: dict) -> dict:
     weekend_hotspots = {"Nandi Hills", "Coorg", "Chikmagalur", "Mysuru", "Goa", "Ooty", "Munnar", "Lonavala", "Manali", "Jaipur", "Udupi", "Gokarna"}
     if dest.name == "Nandi Hills":
         crowd_advisory = "Fully crowded on Saturday & Sunday (especially 5:00 AM–10:00 AM). Visit Tuesday–Thursday or reach the gate before 5:30 AM."
+    elif dest.name == "Coorg":
+        crowd_advisory = "Best time to visit Coorg is November and December (peak misty coffee season). Expect heavy weekend crowds on Saturday & Sunday."
     elif dest.name in weekend_hotspots:
         crowd_advisory = "High weekend crowd on Saturday & Sunday; weekdays (Tue–Thu) offer calmer sightseeing and lower hotel rates."
     else:

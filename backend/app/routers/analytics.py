@@ -36,6 +36,29 @@ def get_user_analytics(current_user: User = Depends(get_current_user), db: Sessi
         db.query(Destination).order_by(Destination.popularity_score.desc()).limit(5).all()
     )
 
+    trip_expenses_map = defaultdict(float)
+    for e in expenses:
+        trip_expenses_map[e.trip_id] += e.amount_inr
+
+    trip_history_comparison = []
+    for t in trips:
+        actual = round(trip_expenses_map.get(t.id, 0.0), 2)
+        baseline = t.total_budget_inr
+        current_cost = actual if actual > 0 else t.estimated_cost_inr
+        delta = round(current_cost - baseline, 2)
+        status = "Increased" if delta > 0 else ("Decreased" if delta < 0 else "On Budget")
+        trip_history_comparison.append({
+            "trip_id": t.id,
+            "title": t.title,
+            "route": f"{t.origin_city} → {t.destination_name}",
+            "dates": f"{t.start_date.isoformat()} to {t.end_date.isoformat()}",
+            "planned_budget_inr": round(baseline, 2),
+            "estimated_cost_inr": round(t.estimated_cost_inr, 2),
+            "actual_spent_inr": actual,
+            "budget_delta_inr": delta,
+            "budget_status": status,
+        })
+
     return {
         "kpis": {
             "total_trips": total_trips,
@@ -45,6 +68,7 @@ def get_user_analytics(current_user: User = Depends(get_current_user), db: Sessi
             "average_trip_cost_inr": avg_trip_cost,
             "anomalous_expenses_count": sum(1 for e in expenses if e.is_anomaly),
         },
+        "trip_history_comparison": trip_history_comparison,
         "category_distribution": [{"category": k, "amount_inr": round(v, 2)} for k, v in category_totals.items()],
         "monthly_expenses": [{"month": k, "amount_inr": round(v, 2)} for k, v in sorted(monthly_totals.items())],
         "most_visited_destinations": [{"destination": k, "trips": v} for k, v in dest_counts.items()],
