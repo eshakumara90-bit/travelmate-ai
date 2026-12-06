@@ -166,40 +166,109 @@ function AuthPanel({ onAuth }) {
   const [email, setEmail] = useState('demo@travelmate.ai');
   const [password, setPassword] = useState('Demo@123');
   const [fullName, setFullName] = useState('');
+  const [homeCity, setHomeCity] = useState('Bengaluru');
+  const [lang, setLang] = useState('en');
   const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const submit = async (e) => {
-    e.preventDefault();
+  const performLogin = async (loginEmail, loginPassword) => {
     setErr('');
+    setLoading(true);
     try {
-      const path = isReg ? '/api/auth/register' : '/api/auth/login';
-      const body = isReg ? { email, password, full_name: fullName } : { email, password };
-      const res = await API(path, { method: 'POST', body: JSON.stringify(body) });
+      const res = await API('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: loginEmail, password: loginPassword })
+      });
       localStorage.setItem('tm_token', res.access_token);
       localStorage.setItem('tm_user', JSON.stringify(res.user));
       onAuth(res.user);
     } catch (ex) {
       setErr(ex.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr('');
+    if (isReg && fullName.trim().length < 2) return setErr('Full Name must be at least 2 characters.');
+    if (password.length < 6) return setErr('Password must be at least 6 characters.');
+    if (!isReg) return performLogin(email, password);
+
+    setLoading(true);
+    try {
+      const res = await API('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          email,
+          password,
+          full_name: fullName.trim(),
+          home_city: homeCity.trim() || 'Bengaluru',
+          preferred_language: lang,
+        })
+      });
+      localStorage.setItem('tm_token', res.access_token);
+      localStorage.setItem('tm_user', JSON.stringify(res.user));
+      onAuth(res.user);
+    } catch (ex) {
+      setErr(ex.message);
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="max-w-md mx-auto bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-      <h2 className="text-xl font-bold mb-1">{isReg ? 'Create TravelMate Account' : 'Sign In to TravelMate AI'}</h2>
-      <p className="text-xs text-slate-500 mb-4">Demo User: demo@travelmate.ai / Demo@123 • Admin: admin@travelmate.ai / Admin@123</p>
-      {err && <div className="mb-3 p-2.5 rounded-lg bg-rose-50 text-rose-700 text-xs">{err}</div>}
+    <div className="max-w-md mx-auto bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+      <div>
+        <h2 className="text-xl font-bold mb-1">{isReg ? 'Create TravelMate Account' : 'Sign In to TravelMate AI'}</h2>
+        <p className="text-xs text-slate-500">Secured with Argon2id hashing, JWT authentication & role-based access.</p>
+      </div>
+
+      {!isReg && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => performLogin('demo@travelmate.ai', 'Demo@123')}
+            className="py-2 px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+          >
+            1-Click Demo User
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => performLogin('admin@travelmate.ai', 'Admin@123')}
+            className="py-2 px-3 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-900"
+          >
+            1-Click Admin Login
+          </button>
+        </div>
+      )}
+
+      {err && <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs">{err}</div>}
+
       <form onSubmit={submit} className="space-y-3">
         {isReg && (
-          <input className="w-full px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" placeholder="Full Name" value={fullName} onChange={e => setFullName(e.target.value)} required />
+          <>
+            <input className="w-full px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700 text-sm" placeholder="Full Name (min 2 chars)" value={fullName} onChange={e => setFullName(e.target.value)} minLength={2} required />
+            <div className="grid grid-cols-2 gap-2">
+              <input className="px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700 text-sm" placeholder="Home City" value={homeCity} onChange={e => setHomeCity(e.target.value)} required />
+              <select className="px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700 text-sm" value={lang} onChange={e => setLang(e.target.value)}>
+                <option value="en">English</option><option value="kn">Kannada</option><option value="hi">Hindi</option>
+                <option value="ta">Tamil</option><option value="te">Telugu</option>
+              </select>
+            </div>
+          </>
         )}
-        <input className="w-full px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} required />
-        <input className="w-full px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} required />
-        <button className="w-full py-2 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700">
-          {isReg ? 'Register' : 'Sign In'}
+        <input className="w-full px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700 text-sm" type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} required />
+        <input className="w-full px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700 text-sm" type="password" placeholder="Password (min 6 chars)" value={password} onChange={e => setPassword(e.target.value)} minLength={6} required />
+        <button disabled={loading} className="w-full py-2.5 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700 text-sm">
+          {loading ? 'Please wait...' : (isReg ? 'Create Account' : 'Sign In')}
         </button>
       </form>
-      <button onClick={() => setIsReg(!isReg)} className="mt-3 text-xs text-brand-600 hover:underline">
-        {isReg ? 'Already have an account? Sign In' : 'Need an account? Register'}
+      <button onClick={() => { setIsReg(!isReg); setErr(''); }} className="text-xs text-brand-600 hover:underline">
+        {isReg ? 'Already have an account? Sign In' : 'New here? Create an account'}
       </button>
     </div>
   );
