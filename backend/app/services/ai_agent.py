@@ -45,10 +45,20 @@ def _parse_trip_prompt(prompt: str, destinations: List[Destination], default_ori
 
     matched_dest = None
     prompt_lower = prompt.lower()
-    for d in destinations:
-        if d.name.lower() in prompt_lower:
-            matched_dest = d
-            break
+    # Prefer destination mentioned after "to " or excluding the origin city
+    to_match = re.search(r"\bto\s+([A-Za-z\s-]+?)(?:\s+(?:within|under|for|in)\b|$)", prompt, re.IGNORECASE)
+    if to_match:
+        to_phrase = to_match.group(1).strip().lower()
+        for d in destinations:
+            if d.name.lower() in to_phrase:
+                matched_dest = d
+                break
+
+    if not matched_dest:
+        for d in destinations:
+            if d.name.lower() != origin.lower() and d.name.lower() in prompt_lower:
+                matched_dest = d
+                break
 
     # Fallback: pick destination matching budget & days
     if not matched_dest and destinations:

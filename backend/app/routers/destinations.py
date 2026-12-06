@@ -37,16 +37,19 @@ def _dest_dict(d: Destination) -> dict:
 @router.get("")
 def list_destinations(
     search: Optional[str] = None,
+    region: Optional[str] = None,
     category: Optional[str] = None,
     climate: Optional[str] = None,
     max_daily_cost: Optional[float] = None,
     page: int = Query(1, ge=1),
-    limit: int = Query(20, ge=1, le=50),
+    limit: int = Query(100, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
     q = db.query(Destination)
     if search:
-        q = q.filter(Destination.name.ilike(f"%{search}%") | Destination.description.ilike(f"%{search}%"))
+        q = q.filter(Destination.name.ilike(f"%{search}%") | Destination.description.ilike(f"%{search}%") | Destination.state_or_country.ilike(f"%{search}%"))
+    if region:
+        q = q.filter(Destination.region.ilike(region))
     if category:
         q = q.filter(Destination.category == category)
     if climate:

@@ -101,3 +101,27 @@ def test_expenses_ocr_analytics_groups_weather_safety(client):
     assert client.get("/api/intelligence/weather/1").status_code == 200
     assert client.get("/api/intelligence/safety/1").status_code == 200
     assert client.get("/api/notifications", headers=headers).status_code == 200
+
+
+def test_karnataka_india_world_and_route_expense_model(client):
+    assert client.get("/api/destinations?region=Karnataka").json()["total"] >= 15
+    assert client.get("/api/destinations?region=India").json()["total"] >= 20
+    assert client.get("/api/destinations?region=World").json()["total"] >= 15
+
+    # Domestic Karnataka-to-Karnataka route (Bus, Train, Flight all available)
+    dom = client.get("/api/travel-options/route-estimate?origin=Bengaluru&destination=Mysuru&travelers=2&days=3")
+    assert dom.status_code == 200
+    d_json = dom.json()
+    assert d_json["transport_models"]["bus"]["available"] is True
+    assert d_json["transport_models"]["train"]["available"] is True
+    assert d_json["transport_models"]["flight"]["available"] is True
+    assert "accommodation" in d_json["rough_expenses_needed_inr"]
+
+    # International Bengaluru-to-Paris route (Flight + Visa/Insurance)
+    intl = client.get("/api/travel-options/route-estimate?origin=Bengaluru&destination=Paris&travelers=1&days=5")
+    assert intl.status_code == 200
+    i_json = intl.json()
+    assert i_json["is_international"] is True
+    assert i_json["transport_models"]["bus"]["available"] is False
+    assert i_json["transport_models"]["flight"]["available"] is True
+    assert i_json["rough_expenses_needed_inr"]["visa_and_insurance"] > 0

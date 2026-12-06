@@ -282,8 +282,31 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
   const [recs, setRecs] = useState([]);
   const [hotels, setHotels] = useState([]);
   const [transport, setTransport] = useState([]);
+  const [regionFilter, setRegionFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [fromLoc, setFromLoc] = useState('Bengaluru');
+  const [toLoc, setToLoc] = useState('Mysuru');
+  const [routeDays, setRouteDays] = useState(3);
+  const [routeTravelers, setRouteTravelers] = useState(1);
+  const [routeStay, setRouteStay] = useState('hotel');
+  const [routeEst, setRouteEst] = useState(null);
   const mapRef = useRef(null);
   const mapInst = useRef(null);
+
+  const runRouteModel = async () => {
+    try {
+      const res = await API(`/api/travel-options/route-estimate?origin=${encodeURIComponent(fromLoc)}&destination=${encodeURIComponent(toLoc)}&days=${routeDays}&travelers=${routeTravelers}&accommodation_type=${routeStay}`);
+      setRouteEst(res);
+      notify(`Calculated route & Bus/Train/Flight expenses: ${fromLoc} → ${toLoc}`);
+    } catch (e) { notify(e.message); }
+  };
+
+  const filteredDests = destinations.filter(d => {
+    const matchRegion = regionFilter === 'All' || d.region === regionFilter;
+    const q = searchQuery.trim().toLowerCase();
+    const matchSearch = !q || d.name.toLowerCase().includes(q) || d.state_or_country.toLowerCase().includes(q);
+    return matchRegion && matchSearch;
+  });
 
   const runML = async () => {
     try {
@@ -342,9 +365,85 @@ function DiscoverPanel({ destinations, selectedDest, setSelectedDest, notify }) 
         )}
       </div>
 
+      <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+        <h2 className="text-lg font-bold">Any Location-to-Location Expense Model (Bus • Train • Flight • Complete Rough Budget)</h2>
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-sm">
+          <select className="px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" value={fromLoc} onChange={e => setFromLoc(e.target.value)}>
+            {destinations.map(d => <option key={`f-${d.id}`} value={d.name}>From: {d.name} ({d.region})</option>)}
+          </select>
+          <select className="px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" value={toLoc} onChange={e => setToLoc(e.target.value)}>
+            {destinations.map(d => <option key={`t-${d.id}`} value={d.name}>To: {d.name} ({d.region})</option>)}
+          </select>
+          <input type="number" min="1" className="px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" value={routeDays} onChange={e => setRouteDays(e.target.value)} placeholder="Days" />
+          <input type="number" min="1" className="px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" value={routeTravelers} onChange={e => setRouteTravelers(e.target.value)} placeholder="Travelers" />
+          <select className="px-3 py-2 rounded-lg border dark:bg-slate-800 dark:border-slate-700" value={routeStay} onChange={e => setRouteStay(e.target.value)}>
+            <option value="hostel">Hostel</option><option value="homestay">Homestay</option>
+            <option value="hotel">Hotel</option><option value="resort">Resort</option>
+          </select>
+          <button onClick={runRouteModel} className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700">Calculate Model</button>
+        </div>
+        {routeEst && (
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-3 text-xs">
+            <div className="flex flex-wrap justify-between font-bold text-sm">
+              <span>{routeEst.origin.name} ({routeEst.origin.region}) → {routeEst.destination.name} ({routeEst.destination.region})</span>
+              <span>Distance: {routeEst.distance_km} km • {routeEst.is_international ? 'International Route' : 'Domestic Route'}</span>
+            </div>
+            <div className="grid md:grid-cols-3 gap-3">
+              {['bus', 'train', 'flight'].map(m => {
+                const info = routeEst.transport_models[m];
+                const tot = routeEst.total_estimated_trip_cost_by_mode_inr[m];
+                return (
+                  <div key={m} className="p-3 rounded-xl bg-white dark:bg-slate-900 border dark:border-slate-700">
+                    <div className="font-bold uppercase text-brand-600">{m}</div>
+                    {info.available ? (
+                      <>
+                        <div>1-Way / Person: <strong>₹{info.one_way_per_person_inr}</strong> ({info.duration_hours} hrs)</div>
+                        <div>Round-Trip ({routeEst.travelers} pax): <strong>₹{info.round_trip_total_inr}</strong></div>
+                        <div className="mt-1 text-emerald-600 font-semibold">Full Trip Total: ₹{tot}</div>
+                      </>
+                    ) : (
+                      <div className="text-slate-500 mt-1">{info.note}</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+              {Object.entries(routeEst.rough_expenses_needed_inr).map(([k, v]) => (
+                <div key={k} className="p-2 rounded bg-white dark:bg-slate-900">
+                  <div className="text-slate-500">{k.replace(/_/g, ' ')}</div>
+                  <div className="font-bold">₹{v}</div>
+                </div>
+              ))}
+            </div>
+            <div className="text-slate-500">ML Regression Prediction ({routeEst.ml_budget_prediction.model_used}): <strong>₹{routeEst.ml_budget_prediction.predicted_total_inr}</strong></div>
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {['All', 'Karnataka', 'India', 'World'].map(reg => (
+            <button
+              key={reg}
+              onClick={() => setRegionFilter(reg)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${regionFilter === reg ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-900 border dark:border-slate-700'}`}
+            >
+              {reg} ({reg === 'All' ? destinations.length : destinations.filter(d => d.region === reg).length})
+            </button>
+          ))}
+        </div>
+        <input
+          className="px-3 py-1.5 rounded-lg border dark:bg-slate-900 dark:border-slate-700 text-xs w-64"
+          placeholder="Search Karnataka, India, or World..."
+          value={searchQuery}
+          onChange={e => setSearchQuery(e.target.value)}
+        />
+      </div>
+
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 grid sm:grid-cols-2 gap-4">
-          {destinations.map(d => (
+          {filteredDests.map(d => (
             <div key={d.id} onClick={() => setSelectedDest(d)} className={`cursor-pointer p-4 rounded-2xl border transition ${selectedDest?.id === d.id ? 'border-brand-600 bg-white dark:bg-slate-900 shadow-md' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}`}>
               <div className="flex justify-between items-start">
                 <div>

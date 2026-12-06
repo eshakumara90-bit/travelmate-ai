@@ -8,6 +8,7 @@ from ..ml.predictor import ml_service
 from ..models import Accommodation, Destination, Review, TransportOption, User
 from ..schemas import ReviewCreateRequest
 from ..security import get_current_user
+from ..services.external_apis import haversine_km
 
 router = APIRouter(prefix="/api/travel-options", tags=["Hotels, Reviews & Transport"])
 
@@ -141,4 +142,106 @@ def list_reviews(destination_id: int, db: Session = Depends(get_db)):
             }
             for r in reviews
         ]
+    }
+
+
+@router.get("/route-estimate")
+def estimate_location_to_location_expenses(
+    origin: str = Query(..., min_length=2),
+    destination: str = Query(..., min_length=2),
+    travelers: int = Query(1, ge=1, le=20),
+    days: int = Query(3, ge=1, le=30),
+    accommodation_type: str = Query("hotel"),
+    db: Session = Depends(get_db),
+):
+    """Universal location-to-location model for Train, Bus, Flight & complete rough trip expenses."""
+    orig_dest = db.query(Destination).filter(Destination.name.ilike(f"%{origin}%")).first()
+    tgt_dest = db.query(Destination).filter(Destination.name.ilike(f"%{destination}%")).first()
+
+    if not orig_dest or not tgt_dest:
+        raise HTTPException(status_code=404, detail="Origin or destination not found in location catalog")
+
+    distance_km = max(15.0, haversine_km(orig_dest.latitude, orig_dest.longitude, tgt_dest.latitude, tgt_dest.longitude))
+    is_international = (orig_dest.region == "World") or (tgt_dest.region == "World") or (orig_dest.region != tgt_dest.region and "World" in (orig_dest.region, tgt_dest.region))
+    overland_feasible = (not is_international) and distance_km <= 3000.0
+
+    # 1. Rough Transport Models (per person one-way & round-trip for group)
+    bus_one_way = round(max(180.0, distance_km * 1.95), -1) if overland_feasible else None
+    train_one_way = round(max(140.0, distance_km * 1.35), -1) if overland_feasible else None
+    flight_rate = 6.2 if is_international else 4.2
+    flight_one_way = round(max(2600.0, distance_km * flight_rate), -2)
+
+    transport_models = {
+        "bus": {
+            "available": overland_feasible,
+            "one_way_per_person_inr": bus_one_way,
+            "round_trip_total_inr": round(bus_one_way * 2 * travelers, 2) if bus_one_way else None,
+            "duration_hours": round(distance_km / 48.0, 1) if overland_feasible else None,
+            "note": "Overland AC/Sleeper Bus estimate" if overland_feasible else "Not available for international/overseas route",
+        },
+        "train": {
+            "available": overland_feasible,
+            "one_way_per_person_inr": train_one_way,
+            "round_trip_total_inr": round(train_one_way * 2 * travelers, 2) if train_one_way else None,
+            "duration_hours": round(distance_km / 58.0, 1) if overland_feasible else None,
+            "note": "Indian Railways 3AC/Chair Car estimate" if overland_feasible else "Not available for international/overseas route",
+        },
+        "flight": {
+            "available": True,
+            "one_way_per_person_inr": flight_one_way,
+            "round_trip_total_inr": round(flight_one_way * 2 * travelers, 2),
+            "duration_hours": round(max(1.2, distance_km / 720.0 + (2.5 if is_international else 1.2)), 1),
+            "note": "International Airfare estimate" if is_international else "Domestic Economy Airfare estimate",
+        },
+    }
+
+    # 2. Complete Rough Expenses Needed at Destination
+    stay_mult = {"hostel": 0.38, "homestay": 0.58, "hotel": 0.85, "resort": 1.30}.get(accommodation_type, 0.85)
+    rooms = max(1, (travelers + 1) // 2)
+    nights = max(1, days - 1)
+    nightly_rate = round(tgt_dest.avg_daily_cost_inr * stay_mult, -1)
+    accommodation_inr = round(nightly_rate * nights * rooms, 2)
+    food_inr = round(tgt_dest.avg_daily_cost_inr * 0.28 * days * travelers, 2)
+    local_transport_inr = round(tgt_dest.avg_daily_cost_inr * 0.14 * days * travelers, 2)
+    activities_inr = round(tgt_dest.avg_daily_cost_inr * 0.18 * days * travelers, 2)
+    visa_insurance_inr = round(4500.0 * travelers, 2) if is_international else 0.0
+    emergency_buffer_inr = round((accommodation_inr + food_inr + local_transport_inr + activities_inr) * 0.10, 2)
+
+    non_transport_total = accommodation_inr + food_inr + local_transport_inr + activities_inr + visa_insurance_inr + emergency_buffer_inr
+
+    # Totals by chosen transport mode
+    total_by_mode = {
+        mode: (round(non_transport_total + info["round_trip_total_inr"], 2) if info["available"] else None)
+        for mode, info in transport_models.items()
+    }
+
+    ml_pred = ml_service.predict_budget(
+        days=days,
+        num_travelers=travelers,
+        distance_km=min(distance_km, 2200.0),
+        travel_style=tgt_dest.category,
+        transport_mode="train" if overland_feasible else "flight",
+        accommodation_type=accommodation_type if accommodation_type in ("hostel", "homestay", "hotel", "resort") else "hotel",
+    )
+
+    return {
+        "origin": {"name": orig_dest.name, "region": orig_dest.region, "state_or_country": orig_dest.state_or_country},
+        "destination": {"name": tgt_dest.name, "region": tgt_dest.region, "state_or_country": tgt_dest.state_or_country},
+        "distance_km": distance_km,
+        "is_international": is_international,
+        "days": days,
+        "travelers": travelers,
+        "transport_models": transport_models,
+        "rough_expenses_needed_inr": {
+            "accommodation": accommodation_inr,
+            "food_and_dining": food_inr,
+            "local_transport": local_transport_inr,
+            "activities_and_entry": activities_inr,
+            "visa_and_insurance": visa_insurance_inr,
+            "emergency_buffer_10pct": emergency_buffer_inr,
+            "subtotal_excluding_travel": round(non_transport_total, 2),
+        },
+        "total_estimated_trip_cost_by_mode_inr": total_by_mode,
+        "ml_budget_prediction": ml_pred,
+        "data_source": "distance_cost_model + ml_prediction",
     }
